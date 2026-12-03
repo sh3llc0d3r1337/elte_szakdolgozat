@@ -1,0 +1,288 @@
+---
+title: "Stratégia1 - Relative Strength"
+output: html_notebook
+---
+
+# Bevezető
+
+
+
+# Szükséges könyvtárak betöltése
+
+```{r,attr.output=false}
+library(tidyverse) # Adatok kezelése
+library(tidyquant) # Adatok kezelése, pénzügyi
+library(gt) # Táblázatok készítése
+library(broom)
+
+source(here::here("R", "common.R"))
+source(here::here("R", "import_data.R"))
+```
+
+
+```{r}
+us = TRUE
+
+start_date = "2008-01-01"
+end_date = "2026-01-01"
+
+print("Relative strength, top3 stratégia tesztelése")
+if (us) {
+  print("US piac")
+} else {
+  print("EU piac")
+}
+print(
+  paste("Kezdő dátum: ", start_date)
+)
+print(
+  paste("Vég dátum: ", end_date)
+)
+```
+
+
+## Adatok betöltése
+
+```{r}
+data_raw <- import_raw_data()
+data_prepared <- import_prepared_data()
+
+if (us) {
+  data_sector <- data_raw$us$sector
+  data_benchmark <- data_raw$us$benchmark
+  data_monthly_returns <- data_prepared$us$sector_monthly_returns
+  data_r_monthly <- data_raw$us$data_treasury_yield_monthly
+} else {
+  data_sector <- data_raw$eu$sector
+  data_benchmark <- data_raw$eu$benchmark
+  data_monthly_returns <- data_prepared$eu$sector_monthly_returns
+  data_r_monthly <- data_raw$eu$data_euribor_3m_monthly
+}
+```
+
+
+
+# Stratégia implementálása
+
+## Relative strength számolása minden szektorra
+
+```{r}
+data_with_rs <- data_sector |>
+  left_join(data_benchmark, by = "date", suffix = c(".sector", ".benchmark")) |>
+  group_by(symbol.sector) |> 
+  mutate(
+    rs_ratio = adjusted.sector / adjusted.benchmark,
+    rs_index = (rs_ratio / first(rs_ratio)) * 100,
+    rs_sma50 = zoo::rollmean(rs_ratio, k = 6, fill = NA, align = "right"),
+    sector_name = get_sectorname(symbol.sector, us)
+  ) |> 
+  ungroup()
+
+data_with_rs |>
+  ggplot(aes(x = date, y = rs_sma50, color = sector_name)) +
+  geom_line()
+```
+
+
+## Top3 szektor kiválasztása
+
+```{r}
+top3_sectors <- data_with_rs |> 
+  mutate(year_month = floor_date(date, "month")) |> 
+  group_by(year_month) |> 
+  filter(date == max(date)) |> 
+  arrange(desc(rs_sma50)) |> 
+  slice_max(order_by = rs_sma50, n = 3, with_ties = FALSE) |> 
+  mutate(rang = row_number()) |> 
+  ungroup() |> 
+  select(year_month, date, rang, symbol.sector, rs_ratio)
+```
+
+
+## Eltolás 3-mal, a döntéshez
+
+```{r}
+top3_sectors_shifted <- top3_sectors |> 
+  mutate(
+    year_month_shifted = lead(lead(lead(year_month)))
+  )
+```
+
+
+## Portfólió havi hozamának számítása
+
+```{r}
+data_portfolio_return <- data_monthly_returns |> 
+  mutate(year_month = floor_date(date, "month")) |> 
+  inner_join(top3_sectors_shifted,
+             suffix = c(".with_rs", ".top3"),
+             by = c("year_month" = "year_month_shifted", "symbol" = "symbol.sector")) |> 
+  arrange(year_month) |> 
+  group_by(year_month) |>
+  summarize(
+    rp = mean(returns, na.rm = TRUE),
+    sectors = paste(symbol, collapse = ", "),
+    .groups = "drop"
+  ) |> 
+  glimpse()
+```
+
+
+## Portfólió kumulált hozamának számítása
+
+```{r}
+data_portfolio_return_cum <- data_portfolio_return |> 
+  mutate(
+    cumulated_return = cumprod(1 + rp),
+    index_100 = 100 * cumulated_return,
+    symbol2 = "portfolio"
+  ) |> 
+  glimpse()
+```
+
+
+## Hozam megjelenítése
+
+```{r}
+data_benchmark_return_cum <- data_prepared$us$benchmark_monthly_returns |>
+  mutate(
+    year_month = floor_date(date, "month"),
+    cumulated_return = cumprod(1 + rm),
+    index_100 = 100 * cumulated_return,
+    symbol2 = "benchmark"
+  )
+
+data_joined <- bind_rows(data_portfolio_return_cum, data_benchmark_return_cum)
+
+data_joined |> ggplot(aes(x = year_month, y = index_100, color = symbol2)) +
+  scale_y_log10() +
+  geom_line()
+```
+
+## Évesített hozam
+
+```{r}
+annualized <- data_portfolio_return %>%
+  summarise(
+    n_months = n(),
+    # Mértani évesített hozam
+    return = prod(1 + rp)^(12 / n_months) - 1,
+  )
+annualized_yearly_return <- annualized$return
+
+print(
+  paste("Évesített hozam: ", annualized_yearly_return)
+)
+```
+
+
+## Sharpe-ráta
+
+```{r}
+data1 <- data_portfolio_return_cum |> 
+  select(year_month, rp)
+
+data2 <- data_r_monthly
+
+data_joined <- data1 |> 
+  left_join(data2, by = "year_month") |> 
+  mutate(
+    excess_return = rp - rf
+  )
+
+annualized_sharpe_ratio <- data_joined |> 
+  tq_performance(
+    Ra = excess_return,  # r_portfolio - r_free
+    Rb = NULL,
+    performance_fun = SharpeRatio.annualized,
+    Rf = 0,  # we are using excess return
+    scale = 12
+  )
+
+print(
+  paste("Évesített Sharpe-ráta", annualized_sharpe_ratio)
+)
+```
+
+## Portfólió átrendezések száma
+
+```{r}
+n <- length(data_portfolio_return_cum$sectors) - 1
+m <- 0
+
+for (i in 1:n) {
+  if (data_portfolio_return_cum$sectors[i] != data_portfolio_return_cum$sectors[i+1]) {
+    m <- m + 1
+  }
+}
+
+print(
+  paste("Portfólió átrendezések száma: ", m)
+)
+```
+
+
+## CAPM modell teszt
+
+```{r}
+data1 <-data_portfolio_return
+
+data2 <- data_r_monthly
+
+data3 <- data_benchmark_return_cum <- data_prepared$us$benchmark_monthly_returns |> 
+  mutate(
+    year_month = floor_date(date, "month"),
+    symbol2 = "benchmark"
+  )
+
+data_all <- data_portfolio_return |> 
+  left_join(data2, by = "year_month") |> 
+  left_join(data3, by = "year_month") |> 
+  select(year_month, rp, rm, rf) |> 
+  mutate(
+    rp_excess = rp - rf,
+    rm_excess = rm - rf
+  )
+```
+
+```{r}
+capm_model <- lm(rp_excess ~ rm_excess, data = data_all)
+
+regression_summary <- tidy(capm_model)
+model_fit <- glance(capm_model)
+
+print(regression_summary)
+print(model_fit %>% select(r.squared, adj.r.squared, p.value))
+
+summary(capm_model)
+```
+
+
+## Fama & French 5 faktoros modell teszt
+
+```{r}
+data_ff5 <- import_ff5_data()
+
+data1 <-data_portfolio_return
+
+data2 <- data_ff5$us$data_ff5_us |> 
+  mutate(
+    year_month = floor_date(date, "month")
+  )
+
+data_joined <- data1 |> 
+  inner_join(data2, by = "year_month") |> 
+  mutate(
+    r_excess = rp - RF
+  ) |> 
+  glimpse()
+
+# 3. Regresszió futtatása
+ff5_model <- lm(r_excess ~ `Mkt-RF` + SMB + HML + RMW + CMA, data = data_joined)
+summary(ff5_model)
+```
+
+
+
+
+

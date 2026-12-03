@@ -1,0 +1,134 @@
+---
+title: "Analízis - Hozam és volatilitás"
+output:
+  html_document:
+    df_print: paged
+---
+
+# Bevezető
+A szektorok és a benchmark indexek hozam és volatilitás adatainak számítása
+
+
+# Szükséges könyvtárak betöltése
+
+```{r, warning=FALSE, message=FALSE}
+library(tidyverse) # Adatok kezelése
+library(tidyquant) # Adatok kezelése, pénzügyi
+library(gt) # Táblázatok készítése
+
+source(here::here("R", "common.R"))
+source(here::here("R", "import_data.R"))
+```
+
+
+## Adatok betöltése
+
+```{r}
+data_prepared <- import_prepared_data()
+```
+
+
+# Amerikai szektorok elemzése
+
+## Hozam és volatilitás elemzés
+
+```{r}
+report <- data_prepared$us$sector_daily_returns |>
+  group_by(symbol) |>
+  summarise(
+    daily_disp = sd(returns, na.rm = TRUE),
+    yearly_return = mean(returns, na.rm = TRUE) * 252,
+    yearly_vol = sd(returns, na.rm = TRUE) * sqrt(252),
+  ) |>
+  ungroup()
+
+report <- report |>
+  mutate(sector = get_sectorname(symbol)) |>
+  dplyr::select(sector, symbol,
+                yearly_return, yearly_vol) |>
+  arrange(desc(yearly_vol))
+```
+
+
+## Táblázat készítése
+
+```{r}
+report_table <- report |> 
+  gt() |> 
+  tab_header(
+    title = "Szektorok hozam és volatilitás adatai"
+  ) |> 
+  cols_label(
+    sector = "Szektor",
+    symbol = "Szimbólum",
+    yearly_return = "Évesített hozam",
+    yearly_vol = "Évesített volatilitás"
+  ) |> 
+  fmt_percent(
+    columns = c(yearly_return, yearly_vol),
+    decimals = 2
+  ) |> 
+  tab_options(
+    #table.font.size = px(14),
+    heading.title.font.size = px(26),
+    heading.title.font.weight = "bold",
+    column_labels.font.weight = "bold"
+  )
+
+gtsave(report_table, here::here("output", "retvol_table.docx"))
+
+report_table
+```
+
+
+# Európai szektorok elemzése
+
+## Hozam és volatilitás elemzés
+
+```{r}
+report <- data_prepared$eu$sector_daily_returns |>
+  group_by(symbol) |>
+  summarise(
+    daily_disp = sd(returns, na.rm = TRUE),
+    yearly_return = mean(returns, na.rm = TRUE) * 252,
+    yearly_vol = sd(returns, na.rm = TRUE) * sqrt(252),
+  ) |>
+  ungroup()
+
+report <- report |>
+  mutate(sector = get_sectorname(symbol, us = FALSE)) |>
+  dplyr::select(sector, symbol,
+                yearly_return, yearly_vol) |>
+  arrange(desc(yearly_vol))
+```
+
+
+## Táblázat készítése
+
+```{r}
+report_table <- report |> 
+  gt() |> 
+  tab_header(
+    title = "Szektorok hozam és volatilitás adatai"
+  ) |> 
+  cols_label(
+    sector = "Szektor",
+    symbol = "Szimbólum",
+    yearly_return = "Évesített hozam",
+    yearly_vol = "Évesített volatilitás"
+  ) |> 
+  fmt_percent(
+    columns = c(yearly_return, yearly_vol),
+    decimals = 2
+  ) |> 
+  tab_options(
+    #table.font.size = px(14),
+    heading.title.font.size = px(26),
+    heading.title.font.weight = "bold",
+    column_labels.font.weight = "bold"
+  )
+
+gtsave(report_table, here::here("output", "retvol_table.docx"))
+
+report_table
+```
