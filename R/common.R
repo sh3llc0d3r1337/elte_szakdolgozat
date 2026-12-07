@@ -1,11 +1,18 @@
+#
+# Általánosan használt dolgok
+#
 
+
+# Szükséges könyvtárak betöltése
 library(tidyverse)
 
 
+# Az elemzés kezdő és befejező dátuma
 start_date = "2008-01-01"
-end_date = Sys.Date()
+end_date = "2026-01-01"
 
 
+# A projekt könyvtárainak elérési útjai
 common_paths <- list(
   path_output = "output",
 
@@ -19,6 +26,7 @@ common_paths <- list(
   path_strategy_eu = "data/strategy/eu"
 )
 
+# Az összes létrehozandó könyvtár összegyűjtése
 paths <- c(common_paths$path_output,
            common_paths$path_raw_us,
            common_paths$path_raw_eu,
@@ -28,7 +36,7 @@ paths <- c(common_paths$path_output,
            common_paths$path_strategy_eu)
 
 
-# Create missing subfolders
+# A hiányzó könyvtárak létrehozása
 for (path in paths) {
   path_full <- here::here(path)
   if (!dir.exists(path_full)) {
@@ -37,6 +45,7 @@ for (path in paths) {
 }
 
 
+# Az amerikai szektorok szimbólumai és nevei
 sector_dict_us <- tibble(
   symbol = c("XLE", "XLB", "XLI", "XLY", "XLP", "XLV", "XLF", "XLK", "XLC", "XLU", "XLRE"),
   sector_name_us = c("Energy", "Materials", "Industrials", "Consumer Discretionary",
@@ -50,6 +59,7 @@ sector_dict_us <- tibble(
                      "Közművek", "Ingatlanpiac")
 )
 
+# Az európai szektorok szimbólumai és nevei
 sector_dict_eu <- tibble(
   symbol = c("EXV3.DE", "EXV2.DE", "EXV4.DE",
              "EXV1.DE", "EXH2.DE", "EXH5.DE",
@@ -72,30 +82,16 @@ sector_dict_eu <- tibble(
 )
 
 
-#' #' Create missing subfolders
-#' #' 
-#' create_missing_subfolders <- function() {
-#'   paths <- c(path_raw_us, path_raw_eu, path_processed_us, path_processed_eu)
-#'   for(p in paths) {
-#'     path <- here::here(p)
-#'     if (!dir.exists(path)) {
-#'       dir.create(path, recursive = TRUE)
-#'     }
-#'   }
-#' }
-
-
-
-
-#' Get the name of the sector by symbol
+#' Szektor nevének lekérdezése szimbólum alapján
 #'
-#' @param symbol symbol of the sector
-#' @param us US if TRUE else EU
-#' @return Name of the sector
+#' @param symbol A szektor tőzsdei szimbóluma
+#' @param us TRUE esetén az amerikai, FALSE esetén az európai szektortábla használata
+#' @return A szektor magyar neve
 get_sectorname <- function(symbol, us = TRUE) {
+  # A szimbólum egységesítése kis- és nagybetűre való tekintet nélkül
   symbol <- toupper(symbol)
 
-  # Get the index of the symbol
+  # A szimbólum indexének megkeresése és a magyar név visszaadása
   if (us) {
     idx <- match(symbol, toupper(sector_dict_us$symbol))
     return(sector_dict_us$sector_name_hu[idx])
