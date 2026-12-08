@@ -43,7 +43,10 @@ data_benchmark_us_returns <- data_benchmark_us |>
                mutate_fun = periodReturn,
                period     = "monthly",
                col_rename = "rm") |>
-  ungroup()
+  ungroup() |> 
+  mutate(ym = floor_date(date, 'month')) |> 
+  select(ym, symbol, rm) |> 
+  drop_na()
 
 # Adatok mentése csv formátumban
 write_csv(data_benchmark_us_returns,
@@ -57,7 +60,10 @@ data_benchmark_eu_returns <- data_benchmark_eu |>
                mutate_fun = periodReturn,
                period     = "monthly",
                col_rename = "rm") |>
-  ungroup()
+  ungroup() |> 
+  mutate(ym = floor_date(date, 'month')) |> 
+  select(ym, symbol, rm) |> 
+  drop_na()
 
 # Adatok mentése csv formátumban
 write_csv(data_benchmark_eu_returns,

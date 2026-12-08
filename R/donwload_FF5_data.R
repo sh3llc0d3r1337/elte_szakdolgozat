@@ -81,7 +81,8 @@ eurusd_returns <- tq_get("EURUSD=X",
                period = "monthly",
                col_rename = "rfx") |> 
   mutate(ym = floor_date(date, 'month')) |> 
-  select(ym, rfx)
+  select(ym, rfx) |> 
+  drop_na()
 
 # Az EURUSD havi hozamok mentése CSV-fájlba
 write_csv(eurusd_returns,

@@ -56,7 +56,7 @@ sector_dict_us <- tibble(
                      "Nem-létszükségleti fogyasztási cikkek",
                      "Alapvető fogyasztási cikkek", "Egészségügy", "Pénzügyek",
                      "Információs technológia", "Kommunikációs szolgáltatások",
-                     "Közművek", "Ingatlanpiac")
+                     "Közmüvek", "Ingatlanpiac")
 )
 
 # Az európai szektorok szimbólumai és nevei
@@ -77,8 +77,8 @@ sector_dict_eu <- tibble(
                      "Bankok", "Pénzügyi szolgáltatások", "Biztosítás",
                      "Ingatlan", "Autoipar", "Utazás",
                      "Kiskereskedelem", "Média", "Étel és ital",
-                     "Ipari Javak & Szolgáltatások", "Építőipar", "Nyersanyagok",
-                     "Vegyipar", "Energia", "Közművek")
+                     "Ipari Javak & Szolgáltatások", "Építöipar", "Nyersanyagok",
+                     "Vegyipar", "Energia", "Közmüvek")
 )
 
 

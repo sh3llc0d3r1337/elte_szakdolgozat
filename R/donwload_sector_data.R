@@ -42,8 +42,11 @@ data_sector_us_returns <- data_sector_us |>
   tq_transmute(select     = adjusted,
                mutate_fun = periodReturn,
                period     = "monthly",
-               col_rename = "returns") |>
-  ungroup()
+               col_rename = "rs") |>
+  ungroup() |> 
+  mutate(ym = floor_date(date, 'month')) |> 
+  select(ym, symbol, rs) |> 
+  drop_na()
 
 # Az amerikai havi hozamok mentése CSV-fájlba
 write_csv(data_sector_us_returns,
@@ -56,8 +59,11 @@ data_sector_eu_returns <- data_sector_eu |>
   tq_transmute(select     = adjusted,
                mutate_fun = periodReturn,
                period     = "monthly",
-               col_rename = "returns") |>
-  ungroup()
+               col_rename = "rs") |>
+  ungroup() |> 
+  mutate(ym = floor_date(date, 'month')) |> 
+  select(ym, symbol, rs) |> 
+  drop_na()
 
 # Az európai havi hozamok mentése CSV-fájlba
 write_csv(data_sector_eu_returns,

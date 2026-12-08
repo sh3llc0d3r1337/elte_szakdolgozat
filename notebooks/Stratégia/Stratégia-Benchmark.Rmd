@@ -1,0 +1,106 @@
+---
+title: "Stratégia - Benchmark indexek elemzése"
+output: html_notebook
+---
+
+
+# Szükséges könyvtárak betöltése
+```{r, message=FALSE, attr.output=FALSE}
+library(tidyverse)
+library(tidyquant)
+library(gt)
+
+source(here::here("R", "common.R"))
+source(here::here("R", "import_data.R"))
+```
+
+
+## Adatok betöltése
+
+```{r}
+us = FALSE
+
+data_raw <- import_raw_data()
+data_prepared <- import_prepared_data()
+
+if (us) {
+  data_benchmark_monthly_returns <- data_prepared$us$benchmark_monthly_returns
+  data_r_monthly <- data_prepared$us$data_treasury_yield_monthly
+  datafile_name <- here::here(common_paths$path_strategy_us, "benchmark_us.csv")
+  graph_name <- here::here(common_paths$path_strategy_us, "benchmark_us.jpg")
+} else {
+  data_benchmark_monthly_returns <- data_prepared$eu$benchmark_monthly_returns
+  data_r_monthly <- data_prepared$eu$data_euribor_3m_monthly
+  datafile_name <- here::here(common_paths$path_strategy_eu, "benchmark_eu.csv")
+  graph_name <- here::here(common_paths$path_strategy_eu, "benchmark_eu.jpg")
+}
+```
+
+
+# Havi kumulált hozam számítása
+
+```{r}
+data_benchmark_return <- data_benchmark_monthly_returns |> 
+  mutate(
+    cumulated_return = cumprod(1 + rm),
+    index_100 = 100 * cumulated_return
+  )
+```
+
+
+# Hozam index grafikon megjelenítése és mentése
+
+```{r}
+ggplot01 <- data_benchmark_return |> 
+  ggplot(aes(x = ym, y = index_100)) +
+  scale_y_log10() +
+  geom_line()
+
+ggsave(graph_name, plot = ggplot01)
+
+ggplot01
+```
+
+
+## Évesített hozam
+
+```{r}
+annualized <- data_benchmark_return %>%
+  tq_performance(
+    Ra = rm,
+    performance_fun = Return.annualized,
+    scale = 12,
+    geometric = TRUE
+  )
+
+print(
+  paste("Évesített hozam [%]: ", annualized$AnnualizedReturn * 100)
+)
+```
+
+
+## Sharpe-ráta
+
+```{r}
+data1 <- data_benchmark_return |> 
+  select(ym, rm)
+data2 <- data_r_monthly
+data_joined <- data1 |> 
+  left_join(data2, by = "ym")
+
+annualized_sharpe_ratio <- data_joined |> 
+  summarise(
+    excess_ret = list(rm - rf),
+    ann_excess_mean = mean(rm - rf, na.rm = TRUE) * 12,
+    ann_volatility = sd(rm - rf, na.rm = TRUE) * sqrt(12),
+    sharpe_ratio = ann_excess_mean / ann_volatility,
+    .groups = "drop"
+  ) %>%
+  select(-excess_ret)
+
+print(
+  paste("Évesített Sharpe-ráta", annualized_sharpe_ratio$sharpe_ratio)
+)
+```
+
+
