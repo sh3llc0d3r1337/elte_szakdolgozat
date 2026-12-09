@@ -48,28 +48,28 @@ import_prepared_data <- function() {
 
   # Az amerikai feldolgozott adatok listába rendezése
   result_us <- list(
-    "sector_monthly_returns" = read_csv(here::here(common_paths$path_processed_us,
-                                                   "sector_us_monthly_returns.csv"),
-                                        show_col_types = FALSE),
-    "benchmark_monthly_returns" = read_csv(here::here(common_paths$path_processed_us,
-                                                      "benchmark_us_monthly_returns.csv"),
-                                           show_col_types = FALSE),
-    "data_treasury_yield_monthly" = read_csv(here::here(common_paths$path_raw_us,
-                                                        "treasury_yield_us_monthly.csv"),
-                                             show_col_types = FALSE)
+    "sector_return" = read_csv(here::here(common_paths$path_processed_us,
+                                          "sector_us_monthly_returns.csv"),
+                               show_col_types = FALSE),
+    "benchmark_return" = read_csv(here::here(common_paths$path_processed_us,
+                                             "benchmark_us_monthly_returns.csv"),
+                                  show_col_types = FALSE),
+    "data_treasury_yield" = read_csv(here::here(common_paths$path_raw_us,
+                                                "treasury_yield_us_monthly.csv"),
+                                     show_col_types = FALSE)
   )
 
   # Az európai feldolgozott adatok listába rendezése
   result_eu <- list(
-    "sector_monthly_returns" = read_csv(here::here(common_paths$path_processed_eu,
-                                                   "sector_eu_monthly_returns.csv"),
-                                        show_col_types = FALSE),
-    "benchmark_monthly_returns" = read_csv(here::here(common_paths$path_processed_eu,
-                                                      "benchmark_eu_monthly_returns.csv"),
-                                           show_col_types = FALSE),
-    "data_euribor_3m_monthly" = read_csv(here::here(common_paths$path_raw_eu,
-                                                    "3meuribor_eu_monthly.csv"),
-                                         show_col_types = FALSE)
+    "sector_return" = read_csv(here::here(common_paths$path_processed_eu,
+                                          "sector_eu_monthly_returns.csv"),
+                               show_col_types = FALSE),
+    "benchmark_return" = read_csv(here::here(common_paths$path_processed_eu,
+                                             "benchmark_eu_monthly_returns.csv"),
+                                  show_col_types = FALSE),
+    "data_euribor_3m" = read_csv(here::here(common_paths$path_raw_eu,
+                                            "3meuribor_eu_monthly.csv"),
+                                 show_col_types = FALSE)
   )
 
   # Az amerikai és európai feldolgozott adatok egyesítése
@@ -94,9 +94,9 @@ import_ff5_data <- function() {
     "data_ff5_eu" = read_csv(here::here(common_paths$path_raw_eu,
                                         "ff5_eu.csv"),
                              show_col_types = FALSE),
-    "eurusd_monthly_returns" = read_csv(here::here(common_paths$path_processed_eu,
-                                                   "eurusd_return_monthly.csv"),
-                                        show_col_types = FALSE)
+    "eurusd_returns" = read_csv(here::here(common_paths$path_processed_eu,
+                                           "eurusd_return_monthly.csv"),
+                                show_col_types = FALSE)
   )
   
   # A betöltött Fama-French-adatok visszaadása

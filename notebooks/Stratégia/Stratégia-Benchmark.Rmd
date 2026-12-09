@@ -14,23 +14,33 @@ source(here::here("R", "common.R"))
 source(here::here("R", "import_data.R"))
 ```
 
-
-## Adatok betöltése
+## Változók definiálása
 
 ```{r}
 us = FALSE
 
+start_date = as.Date("2008-01-01")
+end_date = as.Date("2026-01-01")
+```
+
+## Adatok betöltése
+
+```{r}
 data_raw <- import_raw_data()
 data_prepared <- import_prepared_data()
 
 if (us) {
-  data_benchmark_monthly_returns <- data_prepared$us$benchmark_monthly_returns
-  data_r_monthly <- data_prepared$us$data_treasury_yield_monthly
+  data_benchmark_return <- data_prepared$us$benchmark_return |> 
+    filter(between(ym, start_date, end_date))
+  data_rf <- data_prepared$us$data_treasury_yield |> 
+    filter(between(ym, start_date, end_date))
   datafile_name <- here::here(common_paths$path_strategy_us, "benchmark_us.csv")
   graph_name <- here::here(common_paths$path_strategy_us, "benchmark_us.jpg")
 } else {
-  data_benchmark_monthly_returns <- data_prepared$eu$benchmark_monthly_returns
-  data_r_monthly <- data_prepared$eu$data_euribor_3m_monthly
+  data_benchmark_return <- data_prepared$eu$benchmark_return |> 
+    filter(between(ym, start_date, end_date))
+  data_rf <- data_prepared$eu$data_euribor_3m |> 
+    filter(between(ym, start_date, end_date))
   datafile_name <- here::here(common_paths$path_strategy_eu, "benchmark_eu.csv")
   graph_name <- here::here(common_paths$path_strategy_eu, "benchmark_eu.jpg")
 }
@@ -40,7 +50,7 @@ if (us) {
 # Havi kumulált hozam számítása
 
 ```{r}
-data_benchmark_return <- data_benchmark_monthly_returns |> 
+data_benchmark_return_cum <- data_benchmark_return |> 
   mutate(
     cumulated_return = cumprod(1 + rm),
     index_100 = 100 * cumulated_return
@@ -51,7 +61,7 @@ data_benchmark_return <- data_benchmark_monthly_returns |>
 # Hozam index grafikon megjelenítése és mentése
 
 ```{r}
-ggplot01 <- data_benchmark_return |> 
+ggplot01 <- data_benchmark_return_cum |> 
   ggplot(aes(x = ym, y = index_100)) +
   scale_y_log10() +
   geom_line()
@@ -72,21 +82,21 @@ annualized <- data_benchmark_return %>%
     scale = 12,
     geometric = TRUE
   )
-
-print(
-  paste("Évesített hozam [%]: ", annualized$AnnualizedReturn * 100)
-)
 ```
 
+## Volatilitás számítása
+
+```{r}
+sigma_year <- sd(data_benchmark_return$rm) * sqrt(12)
+```
 
 ## Sharpe-ráta
 
 ```{r}
 data1 <- data_benchmark_return |> 
   select(ym, rm)
-data2 <- data_r_monthly
 data_joined <- data1 |> 
-  left_join(data2, by = "ym")
+  left_join(data_rf, by = "ym")
 
 annualized_sharpe_ratio <- data_joined |> 
   summarise(
@@ -97,10 +107,13 @@ annualized_sharpe_ratio <- data_joined |>
     .groups = "drop"
   ) %>%
   select(-excess_ret)
-
-print(
-  paste("Évesített Sharpe-ráta", annualized_sharpe_ratio$sharpe_ratio)
-)
 ```
 
+## Eredmények megjelenítése
+
+```{r}
+print( paste("Évesített hozam [%]: ", annualized$AnnualizedReturn * 100) )
+print( paste("Évesített szórás: ", sigma_year) )
+print( paste("Évesített Sharpe-ráta", annualized_sharpe_ratio$sharpe_ratio) )
+```
 

@@ -1,9 +1,6 @@
 ---
 title: "Stratégia - Relative Strength"
-output:
-  pdf_document: default
-  html_document:
-    df_print: paged
+output: html_notebook
 ---
 
 # Elemzés előkészítése
@@ -27,10 +24,10 @@ source(here::here("R", "import_data.R"))
 ## Változók definiálása
 
 ```{r}
-us = FALSE
+us = TRUE
 
-start_date = "2008-01-01"
-end_date = "2026-01-01"
+start_date = as.Date("2017-01-01")
+end_date = as.Date("2026-01-01")
 ```
 
 ## Adatok betöltése
@@ -40,15 +37,27 @@ data_raw <- import_raw_data()
 data_prepared <- import_prepared_data()
 
 if (us) {
-  data_sector <- data_raw$us$sector
-  data_benchmark <- data_raw$us$benchmark
-  data_monthly_returns <- data_prepared$us$sector_monthly_returns
-  data_r_monthly <- data_prepared$us$data_treasury_yield_monthly
+  data_sector <- data_raw$us$sector |> 
+    filter(between(date, start_date, end_date))
+  data_benchmark <- data_raw$us$benchmark |> 
+    filter(between(date, start_date, end_date))
+  data_sector_return <- data_prepared$us$sector_return |> 
+    filter(between(ym, start_date, end_date))
+  data_benchmark_return <- data_prepared$us$benchmark_return |> 
+    filter(between(ym, start_date, end_date))
+  data_rf <- data_prepared$us$data_treasury_yield |> 
+    filter(between(ym, start_date, end_date))
 } else {
-  data_sector <- data_raw$eu$sector
-  data_benchmark <- data_raw$eu$benchmark
-  data_monthly_returns <- data_prepared$eu$sector_monthly_returns
-  data_r_monthly <- data_prepared$eu$data_euribor_3m_monthly
+  data_sector <- data_raw$eu$sector |> 
+    filter(between(date, start_date, end_date))
+  data_benchmark <- data_raw$eu$benchmark |> 
+    filter(between(date, start_date, end_date))
+  data_sector_return <- data_prepared$eu$sector_return |> 
+    filter(between(ym, start_date, end_date))
+  data_benchmark_return <- data_prepared$eu$benchmark_return |> 
+    filter(between(ym, start_date, end_date))
+  data_rf <- data_prepared$eu$data_euribor_3m |> 
+    filter(between(ym, start_date, end_date))
 }
 ```
 
@@ -68,10 +77,16 @@ data_with_rs <- data_sector |>
     rs_sma50 = zoo::rollmean(rs_ratio, k = 6, fill = NA, align = "right"),
     sector_name = get_sectorname(symbol.sector, us)
   ) |> 
+  drop_na(rs_sma50) |> 
   ungroup()
 
 data_with_rs |>
   ggplot(aes(x = date, y = rs_sma50, color = sector_name)) +
+  xlab("") +
+  ylab("SMA50(rs)") +
+  labs(
+    color = "Szektor"
+  ) +
   geom_line()
 ```
 
@@ -101,7 +116,7 @@ top3_sectors_shifted <- top3_sectors |>
 ## Portfólió havi hozamának számítása
 
 ```{r}
-data_portfolio_return <- data_monthly_returns |> 
+data_portfolio_return <- data_sector_return |> 
   inner_join(top3_sectors_shifted,
              suffix = c(".with_rs", ".top3"),
              by = c("ym" = "ym_shifted", "symbol" = "symbol.sector")) |> 
@@ -114,7 +129,7 @@ data_portfolio_return <- data_monthly_returns |>
   )
 ```
 
-## Portfólió kumulált hozamának számítása
+## Portfólió és benchmark kumulált hozamának számítása
 
 ```{r}
 data_portfolio_return_cum <- data_portfolio_return |> 
@@ -123,22 +138,27 @@ data_portfolio_return_cum <- data_portfolio_return |>
     index_100 = 100 * cumulated_return,
     symbol2 = "portfolio"
   )
-```
 
-## Hozam megjelenítése
-
-```{r}
-data_benchmark_return_cum <- data_prepared$us$benchmark_monthly_returns |>
+data_benchmark_return_cum <- data_benchmark_return |>
   mutate(
     cumulated_return = cumprod(1 + rm),
     index_100 = 100 * cumulated_return,
     symbol2 = "benchmark"
   )
+```
 
+## Hozam megjelenítése
+
+```{r}
 data_joined <- bind_rows(data_portfolio_return_cum, data_benchmark_return_cum)
 
 data_joined |> ggplot(aes(x = ym, y = index_100, color = symbol2)) +
   scale_y_log10() +
+  xlab("") +
+  ylab("") +
+  labs(
+    color = "index"
+  ) +
   geom_line()
 ```
 
@@ -162,11 +182,8 @@ annualized <- data_portfolio_return |>
 ```{r}
 data1 <- data_portfolio_return_cum |> 
   select(ym, rp)
-
-data2 <- data_r_monthly
-
 data_joined <- data1 |> 
-  left_join(data2, by = "ym")
+  left_join(data_rf, by = "ym")
 
 annualized_sharpe_ratio <- data_joined |> 
   summarise(
@@ -205,8 +222,8 @@ print( paste("Portfólió átrendezések száma: ", m) )
 
 ```{r}
 data1 <-data_portfolio_return
-data2 <- data_r_monthly
-data3 <- data_benchmark_return_cum <- data_prepared$us$benchmark_monthly_returns |> 
+data2 <- data_rf
+data3 <- data_benchmark_return |> 
   mutate(
     symbol2 = "benchmark"
   )
@@ -223,6 +240,38 @@ data_all <- data_portfolio_return |>
 capm_model <- lm(rp_excess ~ rm_excess, data = data_all)
 summary(capm_model)
 ```
+
+
+## A CAPM modell feltételeinek vizsgálata
+
+### Breusch-Pagan teszt
+
+Nullhipotézis: A hibatagok varianciája állandó (homoszkedaszticitás).  
+Ha a p-érték < 0,05, elvetjük a nullhipotézist, heteroszkedaszticitás van jelen.
+
+```{r}
+# Diagnosztika
+bptest(capm_model) # Heteroszkedaszticitás
+```
+
+## Breusch-Godfrey teszt
+
+Nullhipotézis: Nincs autokorreláció.
+Ha a p-érték < 0,05, elvetjük a nullhipotézist, van autokorreláció.
+
+```{r}
+bgtest(capm_model) # Autokorreláció
+```
+
+## Newey-West standard hibák kiszámítása
+
+Regressziós koefficiensek becslése, ha jelen van
+autokorreláció és/vagy heteroszkedaszticitás.
+
+```{r}
+coeftest(capm_model, vcov = NeweyWest(capm_model))
+```
+
 
 
 # Fama & French 5 faktoros modell teszt

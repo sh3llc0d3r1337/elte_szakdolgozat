@@ -1,0 +1,393 @@
+---
+title: "Stratégia - Relative Strength"
+output: html_notebook
+---
+
+# Elemzés előkészítése
+
+Szükséges könyvtárak betöltése
+
+```{r, message=FALSE, attr.output=FALSE}
+library(tidyverse)
+library(tidyquant)
+library(gt)
+library(broom)
+
+library(car)
+library(lmtest)
+library(sandwich)
+
+source(here::here("R", "common.R"))
+source(here::here("R", "import_data.R"))
+```
+
+## Változók definiálása
+
+```{r}
+us = TRUE
+
+start_date = as.Date("2008-01-01")
+end_date = as.Date("2026-01-01")
+```
+
+## Adatok betöltése
+
+```{r}
+data_raw <- import_raw_data()
+data_prepared <- import_prepared_data()
+
+if (us) {
+  data_sector <- data_raw$us$sector |> 
+    filter(between(date, start_date, end_date))
+  data_benchmark <- data_raw$us$benchmark |> 
+    filter(between(date, start_date, end_date))
+  data_sector_return <- data_prepared$us$sector_return |> 
+    filter(between(ym, start_date, end_date))
+  data_benchmark_return <- data_prepared$us$benchmark_return |> 
+    filter(between(ym, start_date, end_date))
+  data_rf <- data_prepared$us$data_treasury_yield |> 
+    filter(between(ym, start_date, end_date))
+} else {
+  data_sector <- data_raw$eu$sector |> 
+    filter(between(date, start_date, end_date))
+  data_benchmark <- data_raw$eu$benchmark |> 
+    filter(between(date, start_date, end_date))
+  data_sector_return <- data_prepared$eu$sector_return |> 
+    filter(between(ym, start_date, end_date))
+  data_benchmark_return <- data_prepared$eu$benchmark_return |> 
+    filter(between(ym, start_date, end_date))
+  data_rf <- data_prepared$eu$data_euribor_3m |> 
+    filter(between(ym, start_date, end_date))
+}
+```
+
+
+
+# Stratégia implementálása
+
+## Kereskedési szignál számítása relative strength alapján
+
+```{r}
+top_n <- 3
+
+strategy_signals <- data_sector_return |> 
+  group_by(symbol) |> 
+  mutate(
+    mom_3m = (1 + rs) * (1 + lag(rs, 1)) * (1 + lag(rs, 2)) - 1,
+    signal_mom = lag(mom_3m, 1)
+  ) |> 
+  ungroup() |> 
+  filter( !is.na(signal_mom) ) |> 
+  group_by(ym) |> 
+  mutate(
+    rank = min_rank(desc(signal_mom)),
+    selected = if_else(rank <= top_n, 1, 0),
+    weight = if_else(selected == 1, 1 / top_n, 0)
+  ) |> 
+  ungroup()
+```
+
+
+## Portfólió havi hozamának számítása
+
+```{r}
+data_portfolio_return <- strategy_signals |> 
+  group_by(ym) |> 
+  summarise(
+    rp = sum(weight * rs),
+    .groups = "drop"
+  )
+```
+
+
+## Portfólió és benchmark kumulált hozamának számítása
+
+```{r}
+data_portfolio_return_cum <- data_portfolio_return |> 
+  mutate(
+    cumulated_return = cumprod(1 + rp),
+    index_100 = 100 * cumulated_return,
+    symbol2 = "portfolio"
+  )
+
+data_benchmark_return_cum <- data_benchmark_return |>
+  mutate(
+    cumulated_return = cumprod(1 + rm),
+    index_100 = 100 * cumulated_return,
+    symbol2 = "benchmark"
+  )
+```
+
+
+## Hozam megjelenítése
+
+```{r}
+data_joined <- bind_rows(data_portfolio_return_cum, data_benchmark_return_cum)
+
+data_joined |> ggplot(aes(x = ym, y = index_100, color = symbol2)) +
+  scale_y_log10() +
+  xlab("") +
+  ylab("") +
+  labs(
+    color = "index"
+  ) +
+  geom_line()
+```
+
+
+# Portfólió kiértékelése
+
+## Évesített hozam számítása
+
+```{r}
+annualized <- data_portfolio_return |> 
+  tq_performance(
+    Ra = rp,
+    performance_fun = Return.annualized,
+    scale = 12,
+    geometric = TRUE
+  )
+```
+
+## Volatilitás számítása
+
+```{r}
+sigma_year <- sd(data_portfolio_return$rp) * sqrt(12)
+```
+
+## Sharpe-ráta számítása
+
+```{r}
+data1 <- data_portfolio_return_cum |> 
+  select(ym, rp)
+data_joined <- data1 |> 
+  left_join(data_rf, by = "ym")
+
+annualized_sharpe_ratio <- data_joined |> 
+  summarise(
+    excess_ret = list(rp - rf),
+    ann_excess_mean = mean(rp - rf, na.rm = TRUE) * 12,
+    ann_volatility = sd(rp - rf, na.rm = TRUE) * sqrt(12),
+    sharpe_ratio = ann_excess_mean / ann_volatility,
+    .groups = "drop"
+  ) |> 
+  select(-excess_ret)
+```
+
+## Eredmények megjelenítése
+
+```{r}
+print( paste("Évesített hozam [%]: ", annualized$AnnualizedReturn * 100) )
+print( paste("Volatilitás: ", sigma_year) )
+print( paste("Évesített Sharpe-ráta", annualized_sharpe_ratio$sharpe_ratio) )
+```
+
+## Portfólió átrendezések számának meghatározása
+
+```{r}
+rebalance_analysis <- strategy_signals |> 
+  arrange(symbol, ym) |> 
+  group_by(symbol) |> 
+  mutate(
+    prev_selected = lag(selected, default = 0),
+    trade_action = selected - prev_selected,
+    weight_change = abs(weight - lag(weight, default = 0))
+  ) |> 
+  ungroup()
+
+monthly_rebalance_summary <- rebalance_analysis |> 
+  group_by(ym) |> 
+  summarise(
+    buys_count      = sum(trade_action == 1),
+    sells_count     = sum(trade_action == -1),
+    total_trades    = buys_count + sells_count,
+    turnover        = sum(weight_change) / 2,
+    is_rebalanced   = if_else(total_trades > 0, 1, 0),
+    .groups = "drop"
+  ) |> 
+  slice(-1)
+
+total_months <- nrow(monthly_rebalance_summary)
+rebalance_events <- sum(monthly_rebalance_summary$is_rebalanced)
+total_buy_orders <- sum(monthly_rebalance_summary$buys_count)
+total_sell_orders <- sum(monthly_rebalance_summary$sells_count)
+avg_monthly_turnover <- mean(monthly_rebalance_summary$turnover)
+
+print( paste("Vizsgált hónapok száma (indulás után): %d\n", total_months))
+print( paste("Tényleges átrendezéssel járó hónapok száma: %d (%.1f%%)\n", 
+            rebalance_events, (rebalance_events / total_months) * 100))
+print( paste("Összes szektorvétel (új belépők): %d db\n", total_buy_orders))
+print( paste("Összes szektoreladas (kiesők): %d db\n", total_sell_orders))
+print( paste("Átlagos havi portfólió-forgás (Turnover): %.1f%%\n", avg_monthly_turnover * 100))
+
+```
+
+
+
+```{r}
+plot_data <- strategy_signals %>%
+  mutate(
+    status = if_else(selected == 1, "Portfólióban (Top 3)", "Kimaradt")
+  ) %>%
+  group_by(symbol) %>%
+  mutate(total_months_held = sum(selected)) %>%
+  ungroup() %>%
+  mutate(sector_name = fct_reorder(symbol, total_months_held))
+
+# 2. Hőtérkép (Heatmap) készítése ggplot2-vel
+ggplot(plot_data, aes(x = ym, y = symbol, fill = status)) +
+  # Vékony fehér keret választja el az egyes hónapokat egymástól
+  geom_tile(color = "white", linewidth = 0.3) +
+  scale_fill_manual(
+    values = c(
+      "Portfólióban (Top 3)" = "#1f78b4", # Kontrasztos sötétkék a tartott pozícióknak
+      "Kimaradt"             = "#f0f0f0"  # Halványszürke háttér a nem tartott szektoroknak
+    )
+  ) +
+  scale_x_date(
+    date_breaks = "1 year",
+    date_labels = "%Y",
+    expand = c(0.01, 0.01)
+  ) +
+  labs(
+    title = "Portfólió-összetétel alakulása a szektor rotációs stratégiában",
+    subtitle = "A kék sávok jelölik az adott hónapban tartott 3 legerősebb szektor ETF-et (6 havi momentum)",
+    x = NULL,
+    y = NULL,
+    fill = NULL
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(
+    panel.grid = element_blank(),
+    legend.position = "bottom",
+    axis.text.y = element_text(face = "bold", color = "#222222"),
+    plot.title = element_text(face = "bold")
+  )
+```
+
+
+
+# CAPM modell teszt
+
+```{r}
+data1 <-data_portfolio_return
+data2 <- data_rf
+data3 <- data_benchmark_return |> 
+  mutate(
+    symbol2 = "benchmark"
+  )
+
+data_all <- data_portfolio_return |> 
+  left_join(data2, by = "ym") |> 
+  left_join(data3, by = "ym") |> 
+  select(ym, rp, rm, rf) |> 
+  mutate(
+    rp_excess = rp - rf,
+    rm_excess = rm - rf
+  )
+
+capm_model <- lm(rp_excess ~ rm_excess, data = data_all)
+summary(capm_model)
+```
+
+
+## A CAPM modell feltételeinek vizsgálata
+
+### Breusch-Pagan teszt
+
+Nullhipotézis: A hibatagok varianciája állandó (homoszkedaszticitás).  
+Ha a p-érték < 0,05, elvetjük a nullhipotézist, heteroszkedaszticitás van jelen.
+
+```{r}
+# Diagnosztika
+bptest(capm_model) # Heteroszkedaszticitás
+```
+
+## Breusch-Godfrey teszt
+
+Nullhipotézis: Nincs autokorreláció.
+Ha a p-érték < 0,05, elvetjük a nullhipotézist, van autokorreláció.
+
+```{r}
+bgtest(capm_model) # Autokorreláció
+```
+
+## Newey-West standard hibák kiszámítása
+
+Regressziós koefficiensek becslése, ha jelen van
+autokorreláció és/vagy heteroszkedaszticitás.
+
+```{r}
+coeftest(capm_model, vcov = NeweyWest(capm_model))
+```
+
+
+
+# Fama & French 5 faktoros modell teszt
+
+```{r}
+data_ff5 <- import_ff5_data()
+
+if (us) {
+  data1 <- data_portfolio_return
+  data2 <- data_ff5$data_ff5_us
+} else {
+  data1 <- data_portfolio_return |> 
+    inner_join(data_ff5$eurusd_returns) |> 
+    mutate(
+      rp_usd = (1 + rp) * (1 + rfx) - 1
+    ) |> 
+    rename(rp_eur = rp) |> 
+    rename(rp = rp_usd)
+
+  data2 <- data_ff5$data_ff5_eu
+}
+
+data_joined <- data1 |> 
+  inner_join(data2, by = "ym") |> 
+  mutate(
+    r_excess = rp - RF
+  )
+
+ff5_model <- lm(r_excess ~ `Mkt-RF` + SMB + HML + RMW + CMA, data = data_joined)
+summary(ff5_model)
+```
+
+
+## Az FF5 modell feltételeinek vizsgálata
+
+### Breusch-Pagan teszt
+
+Nullhipotézis: A hibatagok varianciája állandó (homoszkedaszticitás).  
+Ha a p-érték < 0,05, elvetjük a nullhipotézist, heteroszkedaszticitás van jelen.
+
+```{r}
+# Diagnosztika
+bptest(ff5_model) # Heteroszkedaszticitás
+```
+
+## Breusch-Godfrey teszt
+
+Nullhipotézis: Nincs autokorreláció.
+Ha a p-érték < 0,05, elvetjük a nullhipotézist, van autokorreláció.
+
+```{r}
+bgtest(ff5_model) # Autokorreláció
+```
+
+### Variance Inflation Factor értelmezése
+
+Ha az érték 3 alatt van minden változóra, akkor nincs jelen multikollinearitás.
+
+```{r}
+vif(ff5_model)
+```
+
+## Newey-West standard hibák kiszámítása
+
+Regressziós koefficiensek becslése, ha jelen van
+autokorreláció és/vagy heteroszkedaszticitás.
+
+```{r}
+coeftest(ff5_model, vcov = NeweyWest(ff5_model))
+```
