@@ -21,19 +21,19 @@ data_treasury_yield_daily <- tq_get(c("^IRX"),
   drop_na()
 
 # Havi adatok számítása a napi hozamokból
-data_treasury_yield_monthly <- data_treasury_yield_daily %>%
+data_treasury_yield_monthly <- data_treasury_yield_daily |> 
   mutate(
     # 1. Évesített százalékból napi effektív/diszkrét hozam (252 kereskedési nappal)
     r_yearly = adjusted / 100,
     r_daily = (1 + r_yearly)^(1 / 252) - 1
-  ) %>%
+  ) |> 
   # Hónap és év szerinti csoportosítás
-  mutate(ym = floor_date(date, "month")) %>%
-  group_by(ym) %>%
+  mutate(ym = floor_date(date, "month")) |> 
+  group_by(ym) |> 
   summarise(
     # 2. Havi kumulált hozam összekapcsolása a hónap napjaiból
     rf = prod(1 + r_daily) - 1
-  ) %>%
+  ) |> 
   ungroup()
 
 # Az amerikai havi hozamok mentése CSV-fájlba

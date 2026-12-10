@@ -1,6 +1,8 @@
 ---
-title: "Stratégia - Relative Strength"
-output: html_notebook
+title: "Stratégia - Relative Strength top3"
+output:
+  pdf_document: default
+  html_notebook: default
 ---
 
 # Elemzés előkészítése
@@ -24,9 +26,9 @@ source(here::here("R", "import_data.R"))
 ## Változók definiálása
 
 ```{r}
-us = TRUE
+us = FALSE
 
-start_date = as.Date("2017-01-01")
+start_date = as.Date("2008-01-01")
 end_date = as.Date("2026-01-01")
 ```
 
@@ -65,69 +67,40 @@ if (us) {
 
 # Stratégia implementálása
 
-## Relative strength számolása minden szektorra
+## Kereskedési szignál számítása relative strength alapján
 
 ```{r}
-data_with_rs <- data_sector |>
-  left_join(data_benchmark, by = "date", suffix = c(".sector", ".benchmark")) |>
-  group_by(symbol.sector) |> 
+top_n <- 3
+
+strategy_signals <- data_sector_return |> 
+  group_by(symbol) |> 
   mutate(
-    rs_ratio = adjusted.sector / adjusted.benchmark,
-    rs_index = (rs_ratio / first(rs_ratio)) * 100,
-    rs_sma50 = zoo::rollmean(rs_ratio, k = 6, fill = NA, align = "right"),
-    sector_name = get_sectorname(symbol.sector, us)
+    mom_3m = (1 + rs) * (1 + lag(rs, 1)) * (1 + lag(rs, 2)) - 1,
+    signal_mom = lag(mom_3m, 1)
   ) |> 
-  drop_na(rs_sma50) |> 
-  ungroup()
-
-data_with_rs |>
-  ggplot(aes(x = date, y = rs_sma50, color = sector_name)) +
-  xlab("") +
-  ylab("SMA50(rs)") +
-  labs(
-    color = "Szektor"
-  ) +
-  geom_line()
-```
-
-## Top3 szektor kiválasztása
-
-```{r}
-top3_sectors <- data_with_rs |> 
-  mutate(ym = floor_date(date, "month")) |> 
-  group_by(ym) |> 
-  filter(date == max(date)) |> 
-  arrange(desc(rs_sma50)) |> 
-  slice_max(order_by = rs_sma50, n = 3, with_ties = FALSE) |> 
-  mutate(rang = row_number()) |> 
   ungroup() |> 
-  select(ym, date, rang, symbol.sector, rs_ratio)
-```
-
-## Eltolás 3-mal, a döntéshez
-
-```{r}
-top3_sectors_shifted <- top3_sectors |> 
+  filter( !is.na(signal_mom) ) |> 
+  group_by(ym) |> 
   mutate(
-    ym_shifted = lead(lead(lead(ym)))
-  )
+    rank = min_rank(desc(signal_mom)),
+    selected = if_else(rank <= top_n, 1, 0),
+    weight = if_else(selected == 1, 1 / top_n, 0)
+  ) |> 
+  ungroup()
 ```
+
 
 ## Portfólió havi hozamának számítása
 
 ```{r}
-data_portfolio_return <- data_sector_return |> 
-  inner_join(top3_sectors_shifted,
-             suffix = c(".with_rs", ".top3"),
-             by = c("ym" = "ym_shifted", "symbol" = "symbol.sector")) |> 
-  arrange(ym) |> 
-  group_by(ym) |>
-  summarize(
-    rp = mean(rs, na.rm = TRUE),
-    sectors = paste(symbol, collapse = ", "),
+data_portfolio_return <- strategy_signals |> 
+  group_by(ym) |> 
+  summarise(
+    rp = sum(weight * rs),
     .groups = "drop"
   )
 ```
+
 
 ## Portfólió és benchmark kumulált hozamának számítása
 
@@ -146,6 +119,7 @@ data_benchmark_return_cum <- data_benchmark_return |>
     symbol2 = "benchmark"
   )
 ```
+
 
 ## Hozam megjelenítése
 
@@ -177,6 +151,12 @@ annualized <- data_portfolio_return |>
   )
 ```
 
+## Volatilitás számítása
+
+```{r}
+sigma_year <- sd(data_portfolio_return$rp) * sqrt(12)
+```
+
 ## Sharpe-ráta számítása
 
 ```{r}
@@ -196,26 +176,97 @@ annualized_sharpe_ratio <- data_joined |>
   select(-excess_ret)
 ```
 
-## Portfólió átrendezések számának meghatározása
-
-```{r}
-n <- length(data_portfolio_return_cum$sectors) - 1
-m <- 0
-
-for (i in 1:n) {
-  if (data_portfolio_return_cum$sectors[i] != data_portfolio_return_cum$sectors[i+1]) {
-    m <- m + 1
-  }
-}
-```
-
 ## Eredmények megjelenítése
 
 ```{r}
 print( paste("Évesített hozam [%]: ", annualized$AnnualizedReturn * 100) )
+print( paste("Volatilitás: ", sigma_year) )
 print( paste("Évesített Sharpe-ráta", annualized_sharpe_ratio$sharpe_ratio) )
-print( paste("Portfólió átrendezések száma: ", m) )
 ```
+
+## Portfólió átrendezések számának meghatározása
+
+```{r}
+rebalance_analysis <- strategy_signals |> 
+  arrange(symbol, ym) |> 
+  group_by(symbol) |> 
+  mutate(
+    prev_selected = lag(selected, default = 0),
+    trade_action = selected - prev_selected,
+    weight_change = abs(weight - lag(weight, default = 0))
+  ) |> 
+  ungroup()
+
+monthly_rebalance_summary <- rebalance_analysis |> 
+  group_by(ym) |> 
+  summarise(
+    buys_count      = sum(trade_action == 1),
+    sells_count     = sum(trade_action == -1),
+    total_trades    = buys_count + sells_count,
+    turnover        = sum(weight_change) / 2,
+    is_rebalanced   = if_else(total_trades > 0, 1, 0),
+    .groups = "drop"
+  ) |> 
+  slice(-1)
+
+total_months <- nrow(monthly_rebalance_summary)
+rebalance_events <- sum(monthly_rebalance_summary$is_rebalanced)
+total_buy_orders <- sum(monthly_rebalance_summary$buys_count)
+total_sell_orders <- sum(monthly_rebalance_summary$sells_count)
+avg_monthly_turnover <- mean(monthly_rebalance_summary$turnover)
+
+print( paste("Vizsgált hónapok száma (indulás után): %d\n", total_months))
+print( paste("Tényleges átrendezéssel járó hónapok száma: %d (%.1f%%)\n", 
+            rebalance_events, (rebalance_events / total_months) * 100))
+print( paste("Összes szektorvétel (új belépők): %d db\n", total_buy_orders))
+print( paste("Összes szektoreladas (kiesők): %d db\n", total_sell_orders))
+print( paste("Átlagos havi portfólió-forgás (Turnover): %.1f%%\n", avg_monthly_turnover * 100))
+
+```
+
+
+
+```{r}
+plot_data <- strategy_signals |> 
+  mutate(
+    status = if_else(selected == 1, "Portfólióban (Top 3)", "Kimaradt")
+  ) |> 
+  group_by(symbol) |> 
+  mutate(total_months_held = sum(selected)) |> 
+  ungroup() |> 
+  mutate(sector_name = fct_reorder(symbol, total_months_held))
+
+# 2. Hőtérkép (Heatmap) készítése ggplot2-vel
+ggplot(plot_data, aes(x = ym, y = symbol, fill = status)) +
+  # Vékony fehér keret választja el az egyes hónapokat egymástól
+  geom_tile(color = "white", linewidth = 0.3) +
+  scale_fill_manual(
+    values = c(
+      "Portfólióban (Top 3)" = "#1f78b4", # Kontrasztos sötétkék a tartott pozícióknak
+      "Kimaradt"             = "#f0f0f0"  # Halványszürke háttér a nem tartott szektoroknak
+    )
+  ) +
+  scale_x_date(
+    date_breaks = "1 year",
+    date_labels = "%Y",
+    expand = c(0.01, 0.01)
+  ) +
+  labs(
+    title = "Portfólió-összetétel alakulása a szektor rotációs stratégiában",
+    subtitle = "A kék sávok jelölik az adott hónapban tartott 3 legerősebb szektor ETF-et (6 havi momentum)",
+    x = NULL,
+    y = NULL,
+    fill = NULL
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(
+    panel.grid = element_blank(),
+    legend.position = "bottom",
+    axis.text.y = element_text(face = "bold", color = "#222222"),
+    plot.title = element_text(face = "bold")
+  )
+```
+
 
 
 # CAPM modell teszt
@@ -284,7 +335,7 @@ if (us) {
   data2 <- data_ff5$data_ff5_us
 } else {
   data1 <- data_portfolio_return |> 
-    inner_join(data_ff5$eurusd_monthly_returns) |> 
+    inner_join(data_ff5$eurusd_returns) |> 
     mutate(
       rp_usd = (1 + rp) * (1 + rfx) - 1
     ) |> 

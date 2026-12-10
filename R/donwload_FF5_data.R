@@ -75,7 +75,7 @@ write_csv(ff5_monthly,
 eurusd_returns <- tq_get("EURUSD=X",
                          get = "stock.prices",
                          from = start_date,
-                         to = end_date) %>%
+                         to = end_date) |> 
   tq_transmute(select = adjusted,
                mutate_fun = periodReturn,
                period = "monthly",

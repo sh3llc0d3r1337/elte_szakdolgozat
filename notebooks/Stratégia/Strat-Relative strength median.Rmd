@@ -1,6 +1,8 @@
 ---
-title: "Stratégia - Relative Strength"
-output: html_notebook
+title: "Stratégia - Relative Strength median"
+output:
+  pdf_document: default
+  html_notebook: default
 ---
 
 # Elemzés előkészítése
@@ -24,7 +26,7 @@ source(here::here("R", "import_data.R"))
 ## Változók definiálása
 
 ```{r}
-us = TRUE
+us = FALSE
 
 start_date = as.Date("2008-01-01")
 end_date = as.Date("2026-01-01")
@@ -70,6 +72,14 @@ if (us) {
 ```{r}
 top_n <- 3
 
+if (us) {
+  high <- 6
+  low <- 4
+} else {
+  high <- 11
+  low <- 9
+}
+
 strategy_signals <- data_sector_return |> 
   group_by(symbol) |> 
   mutate(
@@ -81,7 +91,7 @@ strategy_signals <- data_sector_return |>
   group_by(ym) |> 
   mutate(
     rank = min_rank(desc(signal_mom)),
-    selected = if_else(rank <= top_n, 1, 0),
+    selected = if_else((rank >= low) & (rank <= high), 1, 0),
     weight = if_else(selected == 1, 1 / top_n, 0)
   ) |> 
   ungroup()
@@ -225,13 +235,13 @@ print( paste("Átlagos havi portfólió-forgás (Turnover): %.1f%%\n", avg_month
 
 
 ```{r}
-plot_data <- strategy_signals %>%
+plot_data <- strategy_signals |> 
   mutate(
     status = if_else(selected == 1, "Portfólióban (Top 3)", "Kimaradt")
-  ) %>%
-  group_by(symbol) %>%
-  mutate(total_months_held = sum(selected)) %>%
-  ungroup() %>%
+  ) |> 
+  group_by(symbol) |> 
+  mutate(total_months_held = sum(selected)) |> 
+  ungroup() |> 
   mutate(sector_name = fct_reorder(symbol, total_months_held))
 
 # 2. Hőtérkép (Heatmap) készítése ggplot2-vel

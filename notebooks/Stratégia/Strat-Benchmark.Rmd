@@ -1,6 +1,8 @@
 ---
 title: "Stratégia - Benchmark indexek elemzése"
-output: html_notebook
+output:
+  pdf_document: default
+  html_notebook: default
 ---
 
 
@@ -75,7 +77,7 @@ ggplot01
 ## Évesített hozam
 
 ```{r}
-annualized <- data_benchmark_return %>%
+annualized <- data_benchmark_return |> 
   tq_performance(
     Ra = rm,
     performance_fun = Return.annualized,
@@ -105,7 +107,7 @@ annualized_sharpe_ratio <- data_joined |>
     ann_volatility = sd(rm - rf, na.rm = TRUE) * sqrt(12),
     sharpe_ratio = ann_excess_mean / ann_volatility,
     .groups = "drop"
-  ) %>%
+  ) |> 
   select(-excess_ret)
 ```
 
