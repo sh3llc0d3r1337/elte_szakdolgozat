@@ -15,6 +15,9 @@ install.packages(
     "broom", # Statisztikai tesztek, adatkezelés
     "car", # Lineáris regresszió, tesztek
     "lmtest", # Lineáris regresszió
-    "sandwich" # Lineáris regresszió Robosztus paraméterbecslés
+    "sandwich", # Lineáris regresszió Robosztus paraméterbecslés
+    "modelsummary", # Lineáris regresszió eredményének táblázata
+    "pandoc", # Táblázat word-be mentése
+    "flextable" # Táblázat formázás
     )
 )

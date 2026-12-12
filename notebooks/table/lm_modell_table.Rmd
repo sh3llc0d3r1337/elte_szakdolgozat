@@ -1,0 +1,62 @@
+---
+title: "R Notebook"
+output: html_notebook
+---
+
+
+```{r}
+library(modelsummary)
+
+source(here::here("R", "common.R"))
+```
+
+
+```{r}
+us = FALSE
+```
+
+
+```{r}
+if (us) {
+  # US modell útvonalak
+  path_top3_capm_model <- here::here(common_paths$path_model, "rs_top3_capm_us.rds")
+  path_top3_ff5_model <- here::here(common_paths$path_model, "rs_top3_ff5_us.rds")
+  path_median_capm_model <- here::here(common_paths$path_model, "rs_median_capm_us.rds")
+  path_median_ff5_model <- here::here(common_paths$path_model, "rs_median_ff5_us.rds")
+  path_dual_momentum_capm_model <- here::here(common_paths$path_model, "dual_momentum_capm_us.rds")
+  path_dual_momentum_ff5_model <- here::here(common_paths$path_model, "dual_momentum_ff5_us.rds")
+
+  output_docx <- here::here(common_paths$path_output, "llm_model_result_us.docx")
+} else {
+  # EU modell útvonalak
+  path_top3_capm_model <- here::here(common_paths$path_model, "rs_top3_capm_eu.rds")
+  path_top3_ff5_model <- here::here(common_paths$path_model, "rs_top3_ff5_eu.rds")
+  path_median_capm_model <- here::here(common_paths$path_model, "rs_median_capm_eu.rds")
+  path_median_ff5_model <- here::here(common_paths$path_model, "rs_median_ff5_eu.rds")
+  path_dual_momentum_capm_model <- here::here(common_paths$path_model, "dual_momentum_capm_eu.rds")
+  path_dual_momentum_ff5_model <- here::here(common_paths$path_model, "dual_momentum_ff5_eu.rds")
+
+  output_docx <- here::here(common_paths$path_output, "llm_model_result_eu.docx")
+}
+```
+
+
+```{r}
+models <- list(
+  "RS top3 CAPM" = readRDS(path_top3_capm_model),
+  "RS top3 FF5" = readRDS(path_top3_ff5_model),
+  "RS median CAPM" = readRDS(path_median_capm_model),
+  "RS median FF5" = readRDS(path_median_ff5_model),
+  "Dual Momentum CAPM" = readRDS(path_dual_momentum_capm_model),
+  "Dual Momentum FF5" = readRDS(path_dual_momentum_ff5_model)
+)
+
+modelsummary(models,
+             fmt = 4,
+             vcov = "NeweyWest",
+             stars = TRUE,
+             statistic = "p.value",
+             gof_map = c("r.squared", "adj.r.squared"),
+             output = output_docx)
+```
+

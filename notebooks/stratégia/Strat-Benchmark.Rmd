@@ -10,10 +10,11 @@ output:
 ```{r, message=FALSE, attr.output=FALSE}
 library(tidyverse)
 library(tidyquant)
-library(gt)
+library(ggplot2)
 
 source(here::here("R", "common.R"))
 source(here::here("R", "import_data.R"))
+source(here::here("R", "visuals.R"))
 ```
 
 ## Változók definiálása
@@ -36,15 +37,13 @@ if (us) {
     filter(between(ym, start_date, end_date))
   data_rf <- data_prepared$us$data_treasury_yield |> 
     filter(between(ym, start_date, end_date))
-  datafile_name <- here::here(common_paths$path_strategy_us, "benchmark_us.csv")
-  graph_name <- here::here(common_paths$path_strategy_us, "benchmark_us.jpg")
+  graph_name <- here::here(common_paths$path_output, "benchmark_us.jpg")
 } else {
   data_benchmark_return <- data_prepared$eu$benchmark_return |> 
     filter(between(ym, start_date, end_date))
   data_rf <- data_prepared$eu$data_euribor_3m |> 
     filter(between(ym, start_date, end_date))
-  datafile_name <- here::here(common_paths$path_strategy_eu, "benchmark_eu.csv")
-  graph_name <- here::here(common_paths$path_strategy_eu, "benchmark_eu.jpg")
+  graph_name <- here::here(common_paths$path_output, "benchmark_eu.jpg")
 }
 ```
 
@@ -65,10 +64,16 @@ data_benchmark_return_cum <- data_benchmark_return |>
 ```{r}
 ggplot01 <- data_benchmark_return_cum |> 
   ggplot(aes(x = ym, y = index_100)) +
-  scale_y_log10() +
-  geom_line()
+  scale_y_log10(
+    breaks = seq(50, 300, 25)
+  ) +
+  xlab("") +
+  ylab("") +
+  geom_line(color = "blue") +
+  theme_thesis()
 
-ggsave(graph_name, plot = ggplot01)
+ggsave(graph_name, plot = ggplot01,
+       width = 8, height = 4.5, dpi = 300)
 
 ggplot01
 ```

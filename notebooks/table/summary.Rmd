@@ -1,0 +1,66 @@
+---
+title: "R Notebook"
+output: html_notebook
+---
+
+
+```{r}
+library(tidyverse)
+library(modelsummary)
+library(gt)
+library(flextable)
+
+source(here::here("R", "common.R"))
+```
+
+
+```{r}
+eredmenyek <- tribble(
+  ~Portfólió, ~`Éves hozam\n(%)`, ~`Szórás\n(%)`, ~`Sharpe-ráta`, ~`Alfa (CAPM)\n(%)`,
+  "Benchmark",                 9.02, 15.67, 0.55, "",
+  "Relative strength top3",   11.70, 15.66, 0.71, "2.96",
+  "Relative strength median",  9.24, 15.69, 0.56, "0.19",
+  "Dual Momentum",             9.78, 13.32, 0.67, "3.06"
+)
+```
+
+
+
+```{r}
+ft <- datasummary_df(
+  eredmenyek,
+  output = "flextable"
+) |> 
+  font(fontname = "Times New Roman", part = "all") |>
+  fontsize(size = 10, part = "all") |>
+  autofit()
+
+save_as_docx(ft,
+             path = here::here(common_paths$path_output, "summary_us.docx"))
+```
+
+
+```{r}
+eredmenyek <- tribble(
+  ~Portfólió, ~`Éves hozam\n(%)`, ~`Szórás\n(%)`, ~`Sharpe-ráta`, ~`Alfa (CAPM)\n(%)`,
+  "Benchmark",                 2.83, 14.78, 0.20, "",
+  "Relative strength top3",    7.26, 16.69, 0.48, "4.18",
+  "Relative strength median",  5.03, 16.72, 0.33, "1.35",
+  "Dual Momentum",             8.34, 14.27, 0.58, "4.99"
+)
+```
+
+
+
+```{r}
+ft <- datasummary_df(
+  eredmenyek,
+  output = "flextable"
+) |> 
+  font(fontname = "Times New Roman", part = "all") |>
+  fontsize(size = 10, part = "all") |>
+  autofit()
+
+save_as_docx(ft,
+             path = here::here(common_paths$path_output, "summary_eu.docx"))
+```

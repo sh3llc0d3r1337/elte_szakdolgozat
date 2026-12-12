@@ -1,5 +1,5 @@
 ---
-title: "Stratégia - Relative Strength median"
+title: "Stratégia - Dual momentum"
 output:
   pdf_document: default
   html_notebook: default
@@ -12,15 +12,16 @@ Szükséges könyvtárak betöltése
 ```{r, message=FALSE, attr.output=FALSE}
 library(tidyverse)
 library(tidyquant)
-library(gt)
-library(broom)
+library(ggplot2)
 
+library(broom)
 library(car)
 library(lmtest)
 library(sandwich)
 
 source(here::here("R", "common.R"))
 source(here::here("R", "import_data.R"))
+source(here::here("R", "visuals.R"))
 ```
 
 ## Változók definiálása
@@ -37,6 +38,16 @@ end_date = as.Date("2026-01-01")
 ```{r}
 data_raw <- import_raw_data()
 data_prepared <- import_prepared_data()
+
+if (us) {
+  graph_name <- here::here(common_paths$path_output, "dual_momentum_us.jpg")
+  path_model_capm <- here::here(common_paths$path_model, "dual_momentum_capm_us.rds")
+  path_model_ff5 <- here::here(common_paths$path_model, "dual_momentum_ff5_us.rds")
+} else {
+  graph_name <- here::here(common_paths$path_output, "dual_momentum_eu.jpg")
+  path_model_capm <- here::here(common_paths$path_model, "dual_momentum_capm_eu.rds")
+  path_model_ff5 <- here::here(common_paths$path_model, "dual_momentum_ff5_eu.rds")
+}
 
 if (us) {
   data_sector <- data_raw$us$sector |> 
@@ -72,15 +83,19 @@ if (us) {
 ```{r}
 top_n <- 3
 
-if (us) {
-  high <- 6
-  low <- 4
-} else {
-  high <- 11
-  low <- 9
-}
+yield_signal <- data_rf |> 
+  mutate(
+    rf_mom_3m = (1 + rf) * (1 + lag(rf, 1)) * (1 + lag(rf, 2)) - 1,
+    signal_rf_mom = lag(rf_mom_3m, 1)
+  ) |> 
+  filter( !is.na(signal_rf_mom) ) |> 
+  select(ym, signal_rf_mom)
+  
 
-strategy_signals <- data_sector_return |> 
+data_joined_return <- data_sector_return |> 
+  inner_join(yield_signal, by = "ym")
+
+strategy_signals <- data_joined_return |> 
   group_by(symbol) |> 
   mutate(
     mom_3m = (1 + rs) * (1 + lag(rs, 1)) * (1 + lag(rs, 2)) - 1,
@@ -91,7 +106,11 @@ strategy_signals <- data_sector_return |>
   group_by(ym) |> 
   mutate(
     rank = min_rank(desc(signal_mom)),
-    selected = if_else((rank >= low) & (rank <= high), 1, 0),
+    
+    in_top_n = rank <= top_n,
+    passes_abs_mom = signal_mom > signal_rf_mom,
+    
+    selected = if_else(in_top_n & passes_abs_mom, 1, 0),
     weight = if_else(selected == 1, 1 / top_n, 0)
   ) |> 
   ungroup()
@@ -104,9 +123,16 @@ strategy_signals <- data_sector_return |>
 data_portfolio_return <- strategy_signals |> 
   group_by(ym) |> 
   summarise(
-    rp = sum(weight * rs),
+    sector_port_return  = sum(weight * rs),
+    total_sector_weight = sum(weight),
     .groups = "drop"
-  )
+  ) |> 
+  inner_join(data_rf, by = "ym") |> 
+  mutate(
+    safe_weight      = 1 - total_sector_weight,
+    rp = sector_port_return + (safe_weight * rf)
+  ) |> 
+  select(ym, rp)
 ```
 
 
@@ -134,14 +160,22 @@ data_benchmark_return_cum <- data_benchmark_return |>
 ```{r}
 data_joined <- bind_rows(data_portfolio_return_cum, data_benchmark_return_cum)
 
-data_joined |> ggplot(aes(x = ym, y = index_100, color = symbol2)) +
-  scale_y_log10() +
+ggplot01 <- data_joined |> ggplot(aes(x = ym, y = index_100, color = symbol2)) +
+  theme_thesis() +
+  scale_y_log10(
+    breaks = seq(50, 300, 50)
+  ) +
+  scale_color_manual(
+    values = c("blue", "red")
+  ) +
   xlab("") +
   ylab("") +
-  labs(
-    color = "index"
-  ) +
   geom_line()
+
+ggsave(graph_name, plot = ggplot01,
+       width = 8, height = 4.5, dpi = 300)
+
+ggplot01
 ```
 
 
@@ -296,8 +330,8 @@ data_all <- data_portfolio_return |>
     rm_excess = rm - rf
   )
 
-capm_model <- lm(rp_excess ~ rm_excess, data = data_all)
-summary(capm_model)
+model_capm <- lm(rp_excess ~ rm_excess, data = data_all)
+summary(model_capm)
 ```
 
 
@@ -310,7 +344,7 @@ Ha a p-érték < 0,05, elvetjük a nullhipotézist, heteroszkedaszticitás van j
 
 ```{r}
 # Diagnosztika
-bptest(capm_model) # Heteroszkedaszticitás
+bptest(model_capm) # Heteroszkedaszticitás
 ```
 
 ## Breusch-Godfrey teszt
@@ -319,7 +353,7 @@ Nullhipotézis: Nincs autokorreláció.
 Ha a p-érték < 0,05, elvetjük a nullhipotézist, van autokorreláció.
 
 ```{r}
-bgtest(capm_model) # Autokorreláció
+bgtest(model_capm) # Autokorreláció
 ```
 
 ## Newey-West standard hibák kiszámítása
@@ -328,7 +362,13 @@ Regressziós koefficiensek becslése, ha jelen van
 autokorreláció és/vagy heteroszkedaszticitás.
 
 ```{r}
-coeftest(capm_model, vcov = NeweyWest(capm_model))
+coeftest(model_capm, vcov = NeweyWest(model_capm))
+```
+
+# CAPM modell elmentése
+
+```{r}
+saveRDS(model_capm, file = path_model_capm)
 ```
 
 
@@ -359,8 +399,8 @@ data_joined <- data1 |>
     r_excess = rp - RF
   )
 
-ff5_model <- lm(r_excess ~ `Mkt-RF` + SMB + HML + RMW + CMA, data = data_joined)
-summary(ff5_model)
+model_ff5 <- lm(r_excess ~ `Mkt-RF` + SMB + HML + RMW + CMA, data = data_joined)
+summary(model_ff5)
 ```
 
 
@@ -373,7 +413,7 @@ Ha a p-érték < 0,05, elvetjük a nullhipotézist, heteroszkedaszticitás van j
 
 ```{r}
 # Diagnosztika
-bptest(ff5_model) # Heteroszkedaszticitás
+bptest(model_ff5) # Heteroszkedaszticitás
 ```
 
 ## Breusch-Godfrey teszt
@@ -382,7 +422,7 @@ Nullhipotézis: Nincs autokorreláció.
 Ha a p-érték < 0,05, elvetjük a nullhipotézist, van autokorreláció.
 
 ```{r}
-bgtest(ff5_model) # Autokorreláció
+bgtest(model_ff5) # Autokorreláció
 ```
 
 ### Variance Inflation Factor értelmezése
@@ -390,7 +430,7 @@ bgtest(ff5_model) # Autokorreláció
 Ha az érték 3 alatt van minden változóra, akkor nincs jelen multikollinearitás.
 
 ```{r}
-vif(ff5_model)
+vif(model_ff5)
 ```
 
 ## Newey-West standard hibák kiszámítása
@@ -399,5 +439,12 @@ Regressziós koefficiensek becslése, ha jelen van
 autokorreláció és/vagy heteroszkedaszticitás.
 
 ```{r}
-coeftest(ff5_model, vcov = NeweyWest(ff5_model))
+coeftest(model_ff5, vcov = NeweyWest(model_ff5))
+```
+
+
+# FF5 modell elmentése
+
+```{r}
+saveRDS(model_ff5, file = path_model_ff5)
 ```

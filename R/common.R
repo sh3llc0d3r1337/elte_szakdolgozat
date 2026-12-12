@@ -15,7 +15,9 @@ end_date = "2026-01-01"
 # A projekt könyvtárainak elérési útjai
 common_paths <- list(
   path_output = "output",
-
+  
+  path_model = "model",
+  
   path_raw_us = "data/raw/us",
   path_raw_eu = "data/raw/eu",
   
@@ -28,6 +30,7 @@ common_paths <- list(
 
 # Az összes létrehozandó könyvtár összegyűjtése
 paths <- c(common_paths$path_output,
+           common_paths$path_model,
            common_paths$path_raw_us,
            common_paths$path_raw_eu,
            common_paths$path_processed_us,
