@@ -4,17 +4,23 @@ output: html_notebook
 ---
 
 
+# Elemzés előkészítése
+
+## Szükséges könyvtárak betöltése
+
 ```{r}
 library(modelsummary)
 
 source(here::here("R", "common.R"))
 ```
 
+## Változók definiálása
 
 ```{r}
 us = FALSE
 ```
 
+## Adatok betöltése
 
 ```{r}
 if (us) {
@@ -26,7 +32,7 @@ if (us) {
   path_dual_momentum_capm_model <- here::here(common_paths$path_model, "dual_momentum_capm_us.rds")
   path_dual_momentum_ff5_model <- here::here(common_paths$path_model, "dual_momentum_ff5_us.rds")
 
-  output_docx <- here::here(common_paths$path_output, "llm_model_result_us.docx")
+  output_docx <- here::here(common_paths$path_output, "lm_model_result_us.docx")
 } else {
   # EU modell útvonalak
   path_top3_capm_model <- here::here(common_paths$path_model, "rs_top3_capm_eu.rds")
@@ -36,10 +42,11 @@ if (us) {
   path_dual_momentum_capm_model <- here::here(common_paths$path_model, "dual_momentum_capm_eu.rds")
   path_dual_momentum_ff5_model <- here::here(common_paths$path_model, "dual_momentum_ff5_eu.rds")
 
-  output_docx <- here::here(common_paths$path_output, "llm_model_result_eu.docx")
+  output_docx <- here::here(common_paths$path_output, "lm_model_result_eu.docx")
 }
 ```
 
+## Lineáris regressziós modell adatok táblázata
 
 ```{r}
 models <- list(

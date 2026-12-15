@@ -7,7 +7,7 @@ output:
 
 # Elemzés előkészítése
 
-Szükséges könyvtárak betöltése
+## Szükséges könyvtárak betöltése
 
 ```{r, message=FALSE, attr.output=FALSE}
 library(tidyverse)
@@ -26,14 +26,19 @@ source(here::here("R", "visuals.R"))
 
 ## Változók definiálása
 
+Amerikai piac elemzés: us = TRUE  
+Európai piac elemzés: us = FALSE  
+
 ```{r}
-us = FALSE
+us = TRUE
 
 start_date = as.Date("2008-01-01")
 end_date = as.Date("2026-01-01")
 ```
 
 ## Adatok betöltése
+
+Az adatokat időben szűrjük a *start_date* és *end_date* közötti értékekre.  
 
 ```{r}
 data_raw <- import_raw_data()
@@ -43,10 +48,14 @@ if (us) {
   graph_name <- here::here(common_paths$path_output, "rs_median_us.jpg")
   path_model_capm <- here::here(common_paths$path_model, "rs_median_capm_us.rds")
   path_model_ff5 <- here::here(common_paths$path_model, "rs_median_ff5_us.rds")
+  path_portfolio_return <- here::here(common_paths$path_portfolio_return_us,
+                                      "rs_median_port_ret.rds")
 } else {
   graph_name <- here::here(common_paths$path_output, "rs_median_eu.jpg")
   path_model_capm <- here::here(common_paths$path_model, "rs_median_capm_eu.rds")
   path_model_ff5 <- here::here(common_paths$path_model, "rs_median_ff5_eu.rds")
+  path_portfolio_return <- here::here(common_paths$path_portfolio_return_eu,
+                                      "rs_median_port_ret.rds")
 }
 
 if (us) {
@@ -75,8 +84,14 @@ if (us) {
 ```
 
 
-
 # Stratégia implementálása
+
+A szektorok havi hozamait tartalmazó táblából indulunk ki.  
+Csoportosítjuk a táblát szektor szimbólumok szerint.  
+Kiszámoljuk az elmúlt 3 havi hozamot, ez lesz a **mom_3m**. Ezt eltoljuk, mert a jövőben döntünk ez alapján. Ez lesz a **signal_mom**.  
+Kiszűrjük a NA értékeket.  
+Csoportosítunk idő szerint. A *ym* a year-month adat.  
+Sorbarendezzük minden hónapban a hozamokat, azaz a *signal_mom* értékeket. Ha a sorszám alapján benne van a középső háromban, akkor **selected** értékét 1-re állítjuk, különben 0-ra. A **weight** értékét 1/3-ra állítjuk, ha benne van a portfólióban, különben 0-ra.  
 
 ## Kereskedési szignál számítása relative strength alapján
 
@@ -111,6 +126,8 @@ strategy_signals <- data_sector_return |>
 
 ## Portfólió havi hozamának számítása
 
+A kiszámított kereskedési szignálok alapján kiszámítjuk a havi hozamokat. Ehhez összeszorozzuk az egyes szektorok havi hozamait (*rs*) a súlyokkal (*weigth*). Ez lesz a **rp** értéke.  
+
 ```{r}
 data_portfolio_return <- strategy_signals |> 
   group_by(ym) |> 
@@ -121,7 +138,18 @@ data_portfolio_return <- strategy_signals |>
 ```
 
 
+## Portfólió havi hozamának elmentése
+
+Elmentjük a portfólió kiszámított hozamait későbbi felhasználásra.  
+
+```{r}
+saveRDS(data_portfolio_return, file = path_portfolio_return)
+```
+
+
 ## Portfólió és benchmark kumulált hozamának számítása
+
+A kumulált hozamok alapján egy 100-tól induló indexet számolunk.   
 
 ```{r}
 data_portfolio_return_cum <- data_portfolio_return |> 
@@ -142,10 +170,14 @@ data_benchmark_return_cum <- data_benchmark_return |>
 
 ## Hozam megjelenítése
 
+Az egyesített grafikon tartalmazza a benchmark indext és a stratégiához tartozó portfólió indexet.  
+A grafikon az *output* könyvtárba mentődik.  
+
 ```{r}
 data_joined <- bind_rows(data_portfolio_return_cum, data_benchmark_return_cum)
 
-ggplot01 <- data_joined |> ggplot(aes(x = ym, y = index_100, color = symbol2)) +
+ggplot01 <- data_joined |>
+  ggplot(aes(x = ym, y = index_100, color = symbol2)) +
   theme_thesis() +
   scale_y_log10(
     breaks = seq(50, 300, 50)
@@ -252,6 +284,7 @@ print( paste("Átlagos havi portfólió-forgás (Turnover): %.1f%%\n", avg_month
 ```
 
 
+# Hőtérkép a portfólió változásokról
 
 ```{r}
 plot_data <- strategy_signals |> 
@@ -295,8 +328,9 @@ ggplot(plot_data, aes(x = ym, y = symbol, fill = status)) +
 ```
 
 
-
 # CAPM modell teszt
+
+A CAPM modellhez egyesítjük a portfólió és a benchmark hozamait tartalmazó táblákat, valamint a kockázatments hozamot tartalmazó táblát. Ezután kiszámítjuk a portfólió és a benchmark kockázatmentes hozam feletti részét. Végül lineáris regressziót végzünk OLS-sel.  
 
 ```{r}
 data1 <-data_portfolio_return
@@ -320,9 +354,15 @@ summary(model_capm)
 ```
 
 
-## A CAPM modell feltételeinek vizsgálata
+# A CAPM modell feltételeinek vizsgálata
 
-### Breusch-Pagan teszt
+Az OLS-nek vannak feltételei, amit vizsgálni kell. Ezek:
+
++ Homoszkedaszticitás
++ Autokorreláció mentesség
+  
+
+## Breusch-Pagan teszt
 
 Nullhipotézis: A hibatagok varianciája állandó (homoszkedaszticitás).  
 Ha a p-érték < 0,05, elvetjük a nullhipotézist, heteroszkedaszticitás van jelen.
@@ -350,15 +390,18 @@ autokorreláció és/vagy heteroszkedaszticitás.
 coeftest(model_capm, vcov = NeweyWest(model_capm))
 ```
 
-# CAPM modell elmentése
+## CAPM modell elmentése
+
+Elmentjük a modellt későbbi felhasználásra.  
 
 ```{r}
 saveRDS(model_capm, file = path_model_capm)
 ```
 
 
-
 # Fama & French 5 faktoros modell teszt
+
+Ha európai piacot vizsgálunk, a hozamot átszámoljuk USD-be. Összekapcsoljuk a portfólió hozamának tábláját a FF 5 faktoros modell faktor táblájával és lineáris regressziót végzünk.  
 
 ```{r}
 data_ff5 <- import_ff5_data()
@@ -389,9 +432,15 @@ summary(model_ff5)
 ```
 
 
-## Az FF5 modell feltételeinek vizsgálata
+# Az FF5 modell feltételeinek vizsgálata
 
-### Breusch-Pagan teszt
+Az OLS-nek vannak feltételei, amit vizsgálni kell. Ezek:
+
++ Homoszkedaszticitás
++ Autokorreláció mentesség
+  
+
+## Breusch-Pagan teszt
 
 Nullhipotézis: A hibatagok varianciája állandó (homoszkedaszticitás).  
 Ha a p-érték < 0,05, elvetjük a nullhipotézist, heteroszkedaszticitás van jelen.
@@ -410,7 +459,7 @@ Ha a p-érték < 0,05, elvetjük a nullhipotézist, van autokorreláció.
 bgtest(model_ff5) # Autokorreláció
 ```
 
-### Variance Inflation Factor értelmezése
+## Variance Inflation Factor értelmezése
 
 Ha az érték 3 alatt van minden változóra, akkor nincs jelen multikollinearitás.
 
@@ -428,7 +477,9 @@ coeftest(model_ff5, vcov = NeweyWest(model_ff5))
 ```
 
 
-# FF5 modell elmentése
+## FF5 modell elmentése
+
+Elmentjük a modellt későbbi felhasználásra.  
 
 ```{r}
 saveRDS(model_ff5, file = path_model_ff5)

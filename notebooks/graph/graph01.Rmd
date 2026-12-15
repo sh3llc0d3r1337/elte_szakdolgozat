@@ -1,0 +1,145 @@
+---
+title: "Egyesített hozam grafikon"
+output:
+  pdf_document: default
+  html_notebook: default
+---
+
+
+# Elemzés előkészítése
+
+## Szükséges könyvtárak betöltése
+
+```{r, message=FALSE, attr.output=FALSE}
+source(here::here("R", "common.R"))
+source(here::here("R", "visuals.R"))
+```
+
+## Változók definiálása
+
+Amerikai piac elemzés: us = TRUE  
+Európai piac elemzés: us = FALSE  
+
+```{r}
+us = FALSE
+```
+
+## Adatok betöltése
+
+A portfóliók és a benchmark hozamainak táblája a *portfolio_return* könyvtárban van elmentve. A stratéga R notebook-ok lefuttatása hozza őket létre.  
+
+```{r}
+if (us) {
+  path_portfolio_return <- here::here(common_paths$path_portfolio_return_us,
+                                      "rs_top3_port_ret.rds")
+  data_port_ret_rs_top3 <- readRDS(path_portfolio_return)
+  
+  path_portfolio_return <- here::here(common_paths$path_portfolio_return_us,
+                                      "rs_median_port_ret.rds")
+  data_port_ret_rs_median <- readRDS(path_portfolio_return)
+  
+  path_portfolio_return <- here::here(common_paths$path_portfolio_return_us,
+                                      "dual_momentum_port_ret.rds")
+  data_port_ret_dual_momentum <- readRDS(path_portfolio_return)
+
+  path_benchmark_return <- here::here(common_paths$path_portfolio_return_us,
+                                      "benchmark_ret.rds")
+  data_benchmark_return <- readRDS(path_benchmark_return)
+
+  path_output_jpg <- here::here(common_paths$path_output, "joined_result_us.jpg")
+} else {
+  path_portfolio_return <- here::here(common_paths$path_portfolio_return_eu,
+                                      "rs_top3_port_ret.rds")
+  data_port_ret_rs_top3 <- readRDS(path_portfolio_return)
+  
+  path_portfolio_return <- here::here(common_paths$path_portfolio_return_eu,
+                                      "rs_median_port_ret.rds")
+  data_port_ret_rs_median <- readRDS(path_portfolio_return)
+  
+  path_portfolio_return <- here::here(common_paths$path_portfolio_return_eu,
+                                      "dual_momentum_port_ret.rds")
+  data_port_ret_dual_momentum <- readRDS(path_portfolio_return)
+
+  path_benchmark_return <- here::here(common_paths$path_portfolio_return_eu,
+                                      "benchmark_ret.rds")
+  data_benchmark_return <- readRDS(path_benchmark_return)
+
+  path_output_jpg <- here::here(common_paths$path_output, "joined_result_eu.jpg")
+}
+```
+
+## Kumulált hozamok számítása
+
+A kumulált hozamok alapján egy 100-tól induló indexet számolunk.  
+
+```{r}
+data_port_ret_rs_top3_cum <- data_port_ret_rs_top3 |> 
+  mutate(
+    cumulated_return = cumprod(1 + rp),
+    index_100 = 100 * cumulated_return,
+    symbol = "RS top3"
+  )
+
+data_port_ret_rs_median_cum <- data_port_ret_rs_median |> 
+  mutate(
+    cumulated_return = cumprod(1 + rp),
+    index_100 = 100 * cumulated_return,
+    symbol = "RS median"
+  )
+
+data_port_ret_dual_momentum_cum <- data_port_ret_dual_momentum |> 
+  mutate(
+    cumulated_return = cumprod(1 + rp),
+    index_100 = 100 * cumulated_return,
+    symbol = "Dual Momentum"
+  )
+
+data_benchmark_return_cum <- data_benchmark_return |>
+  mutate(
+    cumulated_return = cumprod(1 + rm),
+    index_100 = 100 * cumulated_return,
+    symbol = "benchmark"
+  )
+```
+
+## Grafikon létrehozása és elmentése
+
+Az egyesített grafikon tartalmazza a benchmark indext és az egyes stratégiákhoz tartozó portfóliók indexeit.  
+A grafikon az *output* könyvtárba mentődik *joined_result_us.jpg* vagy *joined_result_eu.jpg* néven.  
+
+```{r}
+data_joined <- bind_rows(
+  data_port_ret_rs_top3_cum,
+  data_port_ret_rs_median_cum,
+  data_port_ret_dual_momentum_cum,
+  data_benchmark_return_cum) |>
+  mutate(
+    symbol = factor(symbol,
+                    levels = c(
+                      "benchmark",
+                      "RS top3",
+                      "RS median",
+                      "Dual Momentum"
+                    ))
+  )
+
+
+ggplot01 <- data_joined |>
+  ggplot(aes(x = ym, y = index_100, color = symbol)) +
+  theme_thesis() +
+  scale_y_log10(
+    breaks = seq(100, 1000, 100)
+  ) +
+    scale_color_manual(
+    values = c("black" , "blue", "darkgreen", "red")
+  ) +
+  xlab("") +
+  ylab("") +
+  geom_line()
+
+ggsave(path_output_jpg, plot = ggplot01,
+      width = 8, height = 4.5, dpi = 300)
+
+ggplot01
+```
+

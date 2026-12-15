@@ -1,8 +1,12 @@
 ---
-title: "R Notebook"
+title: "Eredmény tábla"
 output: html_notebook
 ---
 
+
+# Elemzés előkészítése
+
+## Szükséges könyvtárak betöltése
 
 ```{r}
 library(tidyverse)
@@ -13,6 +17,7 @@ library(flextable)
 source(here::here("R", "common.R"))
 ```
 
+## Adatok létrehozása - US
 
 ```{r}
 eredmenyek <- tribble(
@@ -24,7 +29,7 @@ eredmenyek <- tribble(
 )
 ```
 
-
+## Táblázat létrehozása - US
 
 ```{r}
 ft <- datasummary_df(
@@ -39,6 +44,7 @@ save_as_docx(ft,
              path = here::here(common_paths$path_output, "summary_us.docx"))
 ```
 
+## Adatok létrehozása - EU
 
 ```{r}
 eredmenyek <- tribble(
@@ -50,7 +56,7 @@ eredmenyek <- tribble(
 )
 ```
 
-
+## Táblázat létrehozása - EU
 
 ```{r}
 ft <- datasummary_df(

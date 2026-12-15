@@ -17,6 +17,8 @@ common_paths <- list(
   path_output = "output",
   
   path_model = "model",
+  path_portfolio_return_us = "portfolio_return/us",
+  path_portfolio_return_eu = "portfolio_return/eu",
   
   path_raw_us = "data/raw/us",
   path_raw_eu = "data/raw/eu",
@@ -31,6 +33,8 @@ common_paths <- list(
 # Az összes létrehozandó könyvtár összegyűjtése
 paths <- c(common_paths$path_output,
            common_paths$path_model,
+           common_paths$path_portfolio_return_us,
+           common_paths$path_portfolio_return_eu,
            common_paths$path_raw_us,
            common_paths$path_raw_eu,
            common_paths$path_processed_us,
